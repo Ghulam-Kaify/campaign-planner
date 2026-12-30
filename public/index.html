@@ -1,0 +1,170 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EDMO 360 Campaign Planner</title>
+<style>
+:root{--bg:#0f1017;--card:#171923;--line:#272a38;--text:#eef0f7;--mute:#8d91a6;--green:#8b7cf6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header,nav{display:flex;gap:.5rem;align-items:center}header{justify-content:space-between;padding:.8rem 1.2rem;border-bottom:1px solid var(--line)}
+.wrap{display:grid;grid-template-columns:14rem 1fr}nav{flex-direction:column;align-items:stretch;padding:1rem}
+main{padding:1.2rem;min-width:0}.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(17rem,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem;margin-bottom:1rem}
+label{display:block;margin:.6rem 0;color:var(--mute)}input,textarea{width:100%;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.5rem}
+input[type=checkbox]{width:auto;accent-color:var(--green)}button{font:inherit;cursor:pointer;background:var(--green);color:#fff;border:0;border-radius:8px;padding:.5rem 1rem}
+button.alt,nav button{background:none;color:var(--text);border:1px solid var(--line);text-align:left}button:hover{filter:brightness(1.15)}button:disabled{opacity:.4;cursor:default}
+nav button[aria-current]{border-color:var(--green);color:var(--green)}progress{width:100%;accent-color:var(--green)}.err{color:#f87171}.ok{color:var(--green)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.5rem;border-bottom:1px solid var(--line)}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:12px}
+@media(max-width:700px){.wrap{display:block}nav{flex-direction:row;overflow-x:auto;white-space:nowrap}table{display:block;overflow-x:auto}}
+.wrap{min-height:92vh}nav{border-right:1px solid var(--line)}nav button{border-color:transparent}nav button[aria-current]{background:#8b7cf626;border-color:transparent}
+.stats{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))}.stats b{display:block;font-size:1.9rem}small,.mute{color:var(--mute)}
+.two{display:grid;gap:1rem;grid-template-columns:2fr 1fr}.bars{display:flex;gap:.8rem;align-items:flex-end;height:11rem}
+.bars div{flex:1;text-align:center;min-width:0;font-size:.75rem;color:var(--mute)}.bars i{display:block;background:var(--green);border-radius:8px 8px 0 0;min-height:3px}
+.row{display:flex;justify-content:space-between;gap:1rem;padding:.6rem 0;border-top:1px solid var(--line)}
+@media(max-width:900px){.two{display:block}}
+</style>
+<link rel="stylesheet" href="dashboard.css">
+<header><b class="ok">EDMO 360 Campaign Planner</b><span id="who"></span></header>
+<div class="wrap"><nav id="nav"></nav><main><p id="msg" role="status"></p><div id="app"></div></main></div>
+<dialog id="dlg"><p>Launch all approved campaigns? This is a simulation.</p>
+<button onclick="dlg.close();run({type:'launch',confirm:true})">Launch</button> <button class="alt" onclick="dlg.close()">Cancel</button></dialog>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const PAGES = ['Dashboard', 'Event brief', 'Recommendations', 'Drafts', 'Launch', 'Audit log'];
+const ICONS = { meta: '∞', google: '🔍', linkedin: '💼', retargeting: '🎯', organic: '🌱', email: '✉️' };
+let token = sessionStorage.getItem('t'), state, page = 'Dashboard', picks = {}, unsaved = {}, filter = '';
+
+const say = (text, cls) => { $('#msg').textContent = text; $('#msg').className = cls; };
+async function api(path, body) {
+  say('Loading…', 'ok');
+  try {
+    const res = await fetch('/api/' + path, { method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', Authorization: token || '' }, body: body && JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    say('', '');
+    return data;
+  } catch (e) { say(e.message, 'err'); throw e; }
+}
+function sync() {
+  picks = Object.fromEntries(state.options.map((o) => [o.channel, { on: o.selected, budget: o.budget }]));
+}
+async function run(action) {
+  state = await api('action', action);
+  if (action.type === 'brief' || action.type === 'plan') { sync(); unsaved = {}; }
+  if (action.id) delete unsaved[action.id];
+  if (action.type === 'brief') page = 'Recommendations';
+  if (action.type === 'plan') page = 'Drafts';
+  render(); say('Saved', 'ok');
+}
+function login() {
+  $('#nav').innerHTML = $('#who').innerHTML = '';
+  $('#app').innerHTML = `<form class="card" id="l"><label>Email<input name="email" type="email" value="marketing@example.edu" required></label>
+  <label>Password<input name="password" type="password" required></label><button>Sign in</button></form>`;
+  $('#l').onsubmit = async (e) => {
+    e.preventDefault();
+    token = (await api('login', Object.fromEntries(new FormData(e.target)))).token;
+    sessionStorage.setItem('t', token); load();
+  };
+}
+function signOut() { sessionStorage.clear(); token = null; say('', ''); login(); }
+async function load() {
+  if (!token) return login();
+  $('#who').innerHTML = `${esc(token.split('|')[0])} <button class="alt" onclick="signOut()">Sign out</button>`;
+  try { state = await api('state'); sync(); render(); } catch { $('#app').innerHTML = ''; }
+}
+const go = (p) => { page = p; say('', ''); render(); };
+const empty = (text, to) => `<div class="card">${text} <button onclick="go('${to}')">Go to ${to}</button></div>`;
+const chosen = () => state.options.filter((o) => picks[o.channel].on);
+const regs = (o) => o.free ?? Math.floor(picks[o.channel].budget / o.cpr);
+function totals() {
+  const total = +state.brief.budget, goal = +state.brief.goal;
+  const spent = chosen().reduce((s, o) => s + picks[o.channel].budget, 0);
+  const n = chosen().reduce((s, o) => s + regs(o), 0);
+  return `<p>Budget $${total}. Selected $${spent}. <span class="${spent > total ? 'err' : 'ok'}">Remaining $${total - spent}</span></p>
+  <p>${n} of ${goal} expected registrations (${Math.round(n / goal * 100)}%)</p><progress max="${goal}" value="${n}"></progress>`;
+}
+function setPick(c, key, value) {
+  picks[c][key] = value;
+  const o = state.options.find((x) => x.channel === c);
+  $('#e-' + c).textContent = regs(o);
+  $('#totals').innerHTML = totals();
+}
+function type(id, key, el) {
+  const a = state.assets.find((x) => x.id === id);
+  (unsaved[id] ??= { ...a.fields })[key] = el.type === 'checkbox' ? el.checked : el.value;
+  if (a.limits[key]) $(`#n-${id}-${key}`).textContent = `${el.value.length}/${a.limits[key]}`;
+}
+const save = (id) => run({ type: 'edit', id, fields: unsaved[id] || {} });
+async function approve(id) { if (unsaved[id]) await save(id); await run({ type: 'approve', id }); }
+
+const pages = {
+  Dashboard() {
+    if (!state.brief) return empty('No campaign yet.', 'Event brief');
+    const picked = state.options.filter((o) => o.selected), goal = +state.brief.goal;
+    const spent = picked.reduce((t, o) => t + o.budget, 0), est = picked.reduce((t, o) => t + o.estimate, 0);
+    const done = state.assets.filter((a) => a.status === 'approved').length, all = state.assets.length;
+    const stat = (label, value, note) => `<div class="card"><small>${label}</small><b>${value}</b><small>${note}</small></div>`;
+    const chart = (title, key, unit) => { const max = Math.max(1, ...picked.map((o) => o[key]));
+      return `<div class="card"><h3>${title}</h3>${picked.length ? `<div class="bars">${picked.map((o) =>
+        `<div>${unit}${o[key]}<i style="height:${o[key] / max * 8}rem"></i>${o.channel}</div>`).join('')}</div>` : '<p class="mute">Approve a plan to see this.</p>'}</div>`; };
+    return `<p class="mute">${esc(state.brief.title)}</p><div class="stats">
+      ${stat('Selected budget', '$' + spent, `of $${esc(state.brief.budget)}`)}${stat('Expected registrations', est, `goal ${goal}`)}
+      ${stat('Assets approved', `${done}/${all}`, all ? `${all - done} pending` : 'no drafts yet')}${stat('Live campaigns', state.live.length, 'simulated')}</div>
+      <div class="two">${chart('Budget by channel', 'budget', '$')}${chart('Registrations by channel', 'estimate', '')}</div>
+      <div class="two"><div class="card"><h3>Recent activity</h3>${state.audit.slice(-5).reverse().map((l) =>
+        `<div class="row"><span>${esc(l.action)}${l.target ? `: ${esc(l.target)}` : ``}<br><small>${esc(l.user)}</small></span><small>${new Date(l.time).toLocaleString()}</small></div>`).join('')}</div>
+      <div class="card"><h3>Progress</h3><p>Registration goal: ${Math.round(est / goal * 100)}%</p><progress max="${goal}" value="${est}"></progress>
+        <p>Asset approvals</p><progress max="${all || 1}" value="${done}"></progress>
+        <p><button onclick="go('${all ? 'Drafts' : 'Recommendations'}')">Continue campaign</button></p></div></div>`;
+  },
+  'Event brief'() {
+    const b = state.brief || {};
+    return `<form class="card" id="b">${[['eventType','Event type'],['program','Program'],['title','Event title'],['dateTime','Date and time','datetime-local'],
+      ['audience','Target audience'],['goal','Registration goal','number" min="1" step="1'],['budget','Paid budget ($)','number" min="0']]
+      .map(([k, l, t]) => `<label>${l}<input name="${k}" type="${t || 'text'}" value="${esc(b[k])}" required></label>`).join('')}
+      <button>Save brief</button><p>Saving starts the plan and drafts again.</p></form>`;
+  },
+  Recommendations() {
+    if (!state.brief) return empty('Save a brief first.', 'Event brief');
+    return `<div class="card" id="totals">${totals()}</div><div class="grid">${state.options.map((o) => { const c = o.channel; return `<div class="card">
+      <label><input type="checkbox" ${picks[c].on ? 'checked' : ''} onchange="setPick('${c}','on',this.checked)"> ${ICONS[c]} <b>${c}</b></label>
+      <p>${esc(o.audience)}. ${o.why}.</p><p>${o.free ? 'No paid spend' : `$${o.cpr} per registration`}</p>
+      <label>Budget ($)<input type="number" min="0" value="${picks[c].budget}" ${o.free ? 'disabled' : ''} oninput="setPick('${c}','budget',+this.value)"></label>
+      <p><b id="e-${c}">${regs(o)}</b> estimated registrations</p></div>`; }).join('')}</div>
+      <button onclick="run({type:'plan',picks:Object.fromEntries(chosen().map((o)=>[o.channel,picks[o.channel].budget]))})">Approve plan</button>`;
+  },
+  Drafts() {
+    if (!state.assets.length) return empty('Approve a plan to get drafts.', 'Recommendations');
+    return `<div class="grid">${state.assets.map((a) => `<div class="card"><h3>${a.id} <small class="${a.status === 'approved' ? 'ok' : ''}">${a.status}</small></h3>
+      ${Object.entries(unsaved[a.id] || a.fields).map(([k, v]) => k === 'emailConsent'
+        ? `<label><input type="checkbox" ${v ? 'checked' : ''} onchange="type('${a.id}','${k}',this)"> Email consent checkbox</label>`
+        : `<label>${k} <span id="n-${a.id}-${k}">${a.limits[k] ? `${v.length}/${a.limits[k]}` : ''}</span><textarea oninput="type('${a.id}','${k}',this)">${esc(v)}</textarea></label>`).join('')}
+      <p class="err">${a.errors.join('. ')}</p><button class="alt" onclick="save('${a.id}')">Save</button>
+      <button class="alt" onclick="run({type:'regenerate',id:'${a.id}'})">Regenerate</button> <button onclick="approve('${a.id}')">Approve</button></div>`).join('')}</div>`;
+  },
+  Launch() {
+    if (!state.assets.length) return empty('Nothing to launch yet.', 'Recommendations');
+    const pending = state.assets.filter((a) => a.status !== 'approved').map((a) => a.id);
+    const done = state.assets.length - pending.length;
+    return `<div class="card"><progress max="${state.assets.length}" value="${done}"></progress><p>${pending.length ? 'Pending: ' + pending.join(', ') : 'All assets approved.'}</p>
+      <table><tr><th>Campaign</th><th>Budget</th><th>Status</th></tr>${state.options.filter((o) => o.selected).map((o) =>
+        `<tr><td>${o.channel}</td><td>$${o.budget}</td><td>${state.live.includes(o.channel) ? 'Live (simulated)' : 'Not launched'}</td></tr>`).join('')}</table>
+      <p><button onclick="dlg.showModal()" ${pending.length || state.live.length ? 'disabled' : ''}>Launch campaigns</button></p></div>`;
+  },
+  'Audit log'() {
+    return `<div class="card"><label>Filter<input value="${esc(filter)}" oninput="filter=this.value;$('#rows').innerHTML=rows()"></label>
+      <table><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Affected</th></tr></thead><tbody id="rows">${rows()}</tbody></table></div>`;
+  },
+};
+function rows() {
+  return state.audit.slice().reverse().map((l) => [new Date(l.time).toLocaleString(), l.user, l.action, l.target || ''])
+    .filter((r) => r.join(' ').toLowerCase().includes(filter.toLowerCase()))
+    .map((r) => `<tr>${r.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="4">No matching actions.</td></tr>';
+}
+function render() {
+  $('#nav').innerHTML = PAGES.map((p) => `<button ${p === page ? 'aria-current="page"' : ''} onclick="go('${p}')">${p}</button>`).join('');
+  $('#app').innerHTML = `<h1>${page}</h1>` + pages[page]();
+  if ($('#b')) $('#b').onsubmit = (e) => { e.preventDefault(); run({ type: 'brief', brief: Object.fromEntries(new FormData(e.target)) }); };
+}
+load();
+</script><script src="dashboard.js"></script></html>
