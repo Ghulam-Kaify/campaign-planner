@@ -5,3 +5,4 @@
 .steps{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}.steps span{border:1px solid var(--line);border-radius:99px;padding:.3rem .8rem;color:var(--mute)}.steps .done{border-color:#34d399;color:#34d399}
 #menu{display:none}
 @media(max-width:700px){#menu{display:block}header{flex-wrap:wrap}.wrap nav{display:none}.wrap nav.open{display:flex;flex-direction:column}}
+.scroll{overflow-x:auto}

@@ -89,7 +89,7 @@ function setPick(c, key, value) {
   $('#e-' + c).textContent = regs(o);
   $('#totals').innerHTML = totals();
 }
-function type(id, key, el) {
+function editField(id, key, el) {
   const a = state.assets.find((x) => x.id === id);
   (unsaved[id] ??= { ...a.fields })[key] = el.type === 'checkbox' ? el.checked : el.value;
   if (a.limits[key]) $(`#n-${id}-${key}`).textContent = `${el.value.length}/${a.limits[key]}`;
@@ -137,8 +137,8 @@ const pages = {
     if (!state.assets.length) return empty('Approve a plan to get drafts.', 'Recommendations');
     return `<div class="grid">${state.assets.map((a) => `<div class="card"><h3>${a.id} <small class="${a.status === 'approved' ? 'ok' : ''}">${a.status}</small></h3>
       ${Object.entries(unsaved[a.id] || a.fields).map(([k, v]) => k === 'emailConsent'
-        ? `<label><input type="checkbox" ${v ? 'checked' : ''} onchange="type('${a.id}','${k}',this)"> Email consent checkbox</label>`
-        : `<label>${k} <span id="n-${a.id}-${k}">${a.limits[k] ? `${v.length}/${a.limits[k]}` : ''}</span><textarea oninput="type('${a.id}','${k}',this)">${esc(v)}</textarea></label>`).join('')}
+        ? `<label><input type="checkbox" ${v ? 'checked' : ''} onchange="editField('${a.id}','${k}',this)"> Email consent checkbox</label>`
+        : `<label>${k} <span id="n-${a.id}-${k}">${a.limits[k] ? `${v.length}/${a.limits[k]}` : ''}</span><textarea oninput="editField('${a.id}','${k}',this)">${esc(v)}</textarea></label>`).join('')}
       <p class="err">${a.errors.join('. ')}</p><button class="alt" onclick="save('${a.id}')">Save</button>
       <button class="alt" onclick="run({type:'regenerate',id:'${a.id}'})">Regenerate</button> <button onclick="approve('${a.id}')">Approve</button></div>`).join('')}</div>`;
   },

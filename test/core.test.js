@@ -60,3 +60,31 @@ test('every channel gets distinct copy that passes its limits', async () => {
   assert.equal(new Set(adsOnly.map((a) => JSON.stringify(a.fields))).size, 6);
   for (const a of s.assets) assert.deepEqual(check(a), [], a.id);
 });
+test('paid channel needs a budget', async () => {
+  const s = await act(empty(), maya, { type: 'brief', brief });
+  await assert.rejects(act(s, maya, { type: 'plan', picks: { google: 0 } }), /Add a budget/);
+});
+test('API: advisor cannot act; marketing cannot launch early', async () => {
+  const server = app.listen(0);
+  const url = `http://localhost:${server.address().port}/api`;
+  const post = (path, body, token = '') => fetch(`${url}/${path}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: token }, body: JSON.stringify(body) });
+  const login = async (who) => (await (await post('login', { email: `${who}@example.edu`, password: 'demo' })).json()).token;
+  const launch = { type: 'launch', confirm: true };
+  assert.equal((await post('action', launch, await login('advisor'))).status, 403);
+  const early = await post('action', { type: 'approve', id: 'missing' }, await login('marketing'));
+  assert.equal(early.status, 404);
+  server.close();
+});
+test('API: advisor and forged tokens cannot run actions', async () => {
+  const server = app.listen(0);
+  const url = `http://localhost:${server.address().port}/api`;
+  const json = { 'Content-Type': 'application/json' };
+  const { token } = await (await fetch(url + '/login', { method: 'POST', headers: json,
+    body: JSON.stringify({ email: 'advisor@example.edu', password: 'demo' }) })).json();
+  const send = async (t) => (await fetch(url + '/action', { method: 'POST', headers: { ...json, Authorization: t },
+    body: JSON.stringify({ type: 'launch', confirm: true }) })).status;
+  assert.equal(await send(token), 403);
+  assert.equal(await send('marketing@example.edu|forged'), 401);
+  server.close();
+});
